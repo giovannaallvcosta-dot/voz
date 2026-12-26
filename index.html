@@ -12,7 +12,7 @@
 <section class="hero"><div class="eyebrow">TEXTO PARA ÁUDIO</div><h1>Seu texto,<br><em>em voz alta.</em></h1><p>Transforme palavras em voz. Ouça textos, mensagens, roteiros e ideias no seu ritmo.</p></section>
 <section class="studio" aria-label="Conversor de texto para áudio">
 <div class="editor panel"><div class="panel-title"><div><h2>Seu texto</h2><p>Digite ou cole o conteúdo que deseja ouvir.</p></div><button class="subtle" id="clear" type="button">Limpar</button></div>
-<label for="text" class="sr">Texto para narração</label><textarea id="text" placeholder="Escreva aqui o que você quer transformar em áudio…" maxlength="50000" spellcheck="true"></textarea>
+<label for="text" class="sr">Texto para narração</label><textarea id="text" placeholder="Escreva aqui o que você quer transformar em áudio…" spellcheck="true"></textarea>
 <div class="editor-bottom"><span id="count">0 caracteres · 0 palavras</span><button id="example" class="subtle" type="button">Usar exemplo</button></div>
 </div>
 <div class="settings panel"><h2>Personalize a voz</h2><p>Encontre a narração ideal para você.</p>
@@ -35,7 +35,7 @@
 <div class="field"><label for="format">Formato</label><select id="format"><option value="mp3">MP3 (recomendado)</option><option value="wav">WAV (sem compressão)</option></select></div>
 <button type="button" id="generate" class="primary export-generate" disabled>Gerar áudio</button>
 </div>
-<p class="export-note" id="exportStatus" role="status" aria-live="polite">A voz do arquivo é sintética e pode soar diferente da leitura acima. O idioma, a velocidade e o tom selecionados são aplicados à exportação. Até 5.000 caracteres por arquivo.</p>
+<p class="export-note" id="exportStatus" role="status" aria-live="polite">A voz do arquivo é sintética e pode soar diferente da leitura acima. O idioma, a velocidade e o tom selecionados são aplicados à exportação. Sem limite fixo de caracteres. Textos longos podem exigir mais tempo e memória.</p>
 <div class="export-result" id="exportResult" hidden>
 <div class="file-info"><strong id="fileName"></strong><span id="fileSize"></span></div>
 <audio id="audioFile" controls preload="metadata" aria-label="Reproduzir arquivo de áudio"></audio>

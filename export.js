@@ -6,13 +6,12 @@ const audio = byId('audioFile'), download = byId('download'), share = byId('shar
 const exportStatus = byId('exportStatus');
 const CDN = 'https://cdn.jsdelivr.net/npm/mespeak@2.0.2/';
 const voicePaths = {'pt-BR':'pt','pt-PT':'pt-pt','en-US':'en/en-us','es-ES':'es','fr-FR':'fr','it-IT':'it','de-DE':'de'};
-const note = 'A voz do arquivo é sintética e pode soar diferente da leitura acima. O idioma, a velocidade e o tom selecionados são aplicados à exportação. Até 5.000 caracteres por arquivo.';
-let engine, enginePromise, currentFile, currentUrl, busy = false;
+const note = 'A voz do arquivo é sintética e pode soar diferente da leitura acima. O idioma, a velocidade e o tom selecionados são aplicados à exportação. Sem limite fixo de caracteres. Textos longos podem exigir mais tempo e memória.';
+let engine, enginePromise, currentFile, currentUrl, busy = false, cancelRequested = false;
 
 function updateButton() {
-  generate.disabled = busy || !editor.value.trim() || editor.value.trim().length > 5000;
-  if (!busy && editor.value.trim().length > 5000) exportStatus.textContent = 'Para salvar, divida seu texto em partes de até 5.000 caracteres.';
-  else if (!busy && !currentFile) exportStatus.textContent = note;
+  generate.disabled = busy ? cancelRequested : !editor.value.trim();
+  if (!busy && !currentFile) exportStatus.textContent = note;
 }
 function dispose() {
   if (currentUrl) { audio.pause(); audio.removeAttribute('src'); audio.load(); URL.revokeObjectURL(currentUrl); }
@@ -40,29 +39,91 @@ async function loadEngine() {
   return enginePromise;
 }
 const yieldUI = () => new Promise(resolve => setTimeout(resolve, 0));
-async function encodeMP3(wav) {
-  const { Mp3Encoder, WavHeader } = await import('https://cdn.jsdelivr.net/npm/@breezystack/lamejs@1.2.7/+esm');
-  const view = new DataView(wav), header = WavHeader.readHeader(view);
-  if (!header || header.channels !== 1 || header.dataLen < 2 || header.dataOffset + header.dataLen > wav.byteLength) throw new Error('Formato de áudio inválido.');
-  const pcm = new Int16Array(header.dataLen / 2);
-  for (let i = 0; i < pcm.length; i++) pcm[i] = view.getInt16(header.dataOffset + i * 2, true);
-  const encoder = new Mp3Encoder(1, header.sampleRate, 96), parts = [];
-  for (let i = 0; i < pcm.length; i += 1152) {
-    const encoded = encoder.encodeBuffer(pcm.subarray(i, i + 1152));
-    if (encoded.length) parts.push(new Uint8Array(encoded));
-    if (i % (1152 * 150) === 0) await yieldUI();
+// Segment at sentence or word boundaries, keeping the entire input.
+// The per-segment size is an implementation detail, not a text limit.
+function splitText(input, max = 750) {
+  const chunks = [];
+  let start = 0;
+  while (start < input.length) {
+    let end = Math.min(start + max, input.length);
+    if (end < input.length) {
+      const segment = input.slice(start, end);
+      const sentence = Math.max(segment.lastIndexOf('. '), segment.lastIndexOf('! '), segment.lastIndexOf('? '), segment.lastIndexOf('\n'));
+      const whitespace = Math.max(segment.lastIndexOf(' '), segment.lastIndexOf('\t'), segment.lastIndexOf('\n'));
+      if (sentence >= max * .35) end = start + sentence + 1;
+      else if (whitespace > 0) end = start + whitespace + 1;
+      // Avoid splitting a Unicode surrogate pair.
+      else if (/[\uD800-\uDBFF]/.test(input[end - 1])) end--;
+    }
+    const part = input.slice(start, end).trim();
+    if (part) chunks.push(part);
+    start = end;
   }
-  const flush = encoder.flush();
-  if (flush.length) parts.push(new Uint8Array(flush));
-  return new Blob(parts, {type:'audio/mpeg'});
+  return chunks;
+}
+function readPCM(wav) {
+  if (!(wav instanceof ArrayBuffer) || wav.byteLength < 44) throw new Error('Áudio inválido.');
+  const view = new DataView(wav);
+  if (view.getUint32(0) !== 0x52494646 || view.getUint32(8) !== 0x57415645) throw new Error('Formato WAV inválido.');
+  let rate, channels, bits, encoding, data;
+  for (let p=12; p+8<=wav.byteLength;) {
+    const id = view.getUint32(p), size = view.getUint32(p+4,true), at=p+8;
+    if (at+size>wav.byteLength) throw new Error('Arquivo WAV incompleto.');
+    if (id===0x666d7420 && size>=16) {
+      encoding=view.getUint16(at,true); channels=view.getUint16(at+2,true);
+      rate=view.getUint32(at+4,true); bits=view.getUint16(at+14,true);
+    } else if (id===0x64617461) { data=new Uint8Array(wav,at,size); }
+    p=at+size+(size%2);
+  }
+  if (encoding!==1 || channels!==1 || bits!==16 || !rate || !data || data.length<2 || data.length%2) throw new Error('Formato de áudio incompatível.');
+  return {rate, data};
+}
+function wavHeader(rate, dataLength) {
+  // Standard RIFF/WAV uses a 32-bit length. MP3 is preferable for very large files.
+  if (dataLength > 0xffffffff - 36) throw new Error('O arquivo excedeu o tamanho máximo do formato WAV; selecione MP3.');
+  const out=new ArrayBuffer(44), v=new DataView(out);
+  v.setUint32(0,0x52494646); v.setUint32(4,36+dataLength,true); v.setUint32(8,0x57415645);
+  v.setUint32(12,0x666d7420); v.setUint32(16,16,true); v.setUint16(20,1,true);
+  v.setUint16(22,1,true); v.setUint32(24,rate,true); v.setUint32(28,rate*2,true);
+  v.setUint16(32,2,true); v.setUint16(34,16,true); v.setUint32(36,0x64617461); v.setUint32(40,dataLength,true);
+  return out;
+}
+function checkCancelled() { if (cancelRequested) throw new DOMException('Geração cancelada','AbortError'); }
+async function synthesizeFile(tts, input, options, extension) {
+  const chunks=splitText(input);
+  const parts=[];
+  let rate=0,totalBytes=0,encoder;
+  const Mp3Encoder=extension==='mp3' ? (await import('https://cdn.jsdelivr.net/npm/@breezystack/lamejs@1.2.7/+esm')).Mp3Encoder : null;
+  for (let i=0; i<chunks.length; i++) {
+    checkCancelled();
+    status('Gerando áudio: parte ' + (i+1).toLocaleString('pt-BR') + ' de ' + chunks.length.toLocaleString('pt-BR') + ' · ' + Math.round(i/chunks.length*100) + '%');
+    await yieldUI(); checkCancelled();
+    const {rate:sampleRate,data} = readPCM(tts.speak(chunks[i],options));
+    if (!rate) { rate=sampleRate; if (Mp3Encoder) encoder=new Mp3Encoder(1,rate,96); }
+    if (rate!==sampleRate) throw new Error('Taxa de amostragem inconsistente.');
+    if (encoder) {
+      const view=new DataView(data.buffer,data.byteOffset,data.byteLength);
+      for (let at=0; at<data.byteLength; at+=2304) {
+        const pcm=new Int16Array(Math.min(1152,(data.byteLength-at)/2));
+        for(let j=0;j<pcm.length;j++) pcm[j]=view.getInt16(at+j*2,true);
+        const encoded=encoder.encodeBuffer(pcm);
+        if(encoded.length) parts.push(new Uint8Array(encoded));
+        if(at%(2304*150)===0) { await yieldUI(); checkCancelled(); }
+      }
+    } else { totalBytes+=data.byteLength; if(totalBytes>0xffffffff-36) throw new Error('O arquivo excedeu o tamanho máximo do formato WAV; selecione MP3.'); parts.push(data); }
+  }
+  checkCancelled();
+  if (encoder) { const flush=encoder.flush(); if(flush.length) parts.push(new Uint8Array(flush)); return new Blob(parts,{type:'audio/mpeg'}); }
+  return new Blob([wavHeader(rate,totalBytes),...parts],{type:'audio/wav'});
 }
 generate.addEventListener('click', async () => {
-  if (busy || !editor.value.trim() || editor.value.trim().length > 5000) return;
+  if (busy) { cancelRequested = true; generate.disabled = true; generate.textContent = 'Cancelando…'; return; }
+  if (!editor.value.trim()) return;
   dispose();
-  busy = true; updateButton();
+  busy = true; cancelRequested = false; updateButton();
   const input = editor.value.trim(), languageId = language.value, variant = voice.value, extension = format.value;
   const speed = Math.round(175 * Number(byId('rate').value)), pitch = Math.round(50 * Number(byId('pitch').value));
-  generate.textContent = 'Gerando…';
+  generate.textContent = 'Cancelar geração';
   try {
     status('Carregando as bibliotecas de voz. No primeiro uso, pode levar alguns segundos…');
     const tts = await loadEngine();
@@ -73,11 +134,7 @@ generate.addEventListener('click', async () => {
     await yieldUI();
     const options = {rawdata:true, speed, pitch, voice:voiceData.voice_id};
     if (variant !== 'none') options.variant = variant;
-    let wav = tts.speak(input, options);
-    if (!(wav instanceof ArrayBuffer) || wav.byteLength <= 44 || new DataView(wav).getUint32(0) !== 0x52494646) throw new Error('Não foi possível sintetizar este texto.');
-    let blob;
-    if (extension === 'mp3') { status('Codificando o arquivo MP3…'); blob = await encodeMP3(wav); }
-    else blob = new Blob([wav], {type:'audio/wav'});
+    const blob = await synthesizeFile(tts,input,options,extension);
     if (blob.size < 44) throw new Error('O arquivo gerado está vazio.');
     currentFile = new File([blob], 'voz-' + new Date().toISOString().slice(0,10) + '.' + extension, {type:blob.type});
     currentUrl = URL.createObjectURL(currentFile);
@@ -88,10 +145,13 @@ generate.addEventListener('click', async () => {
     result.hidden = false;
     status('Áudio pronto! Ouça o arquivo e escolha baixar ou compartilhar.');
   } catch(error) {
-    console.error('Exportação:',error);
-    status('Não foi possível gerar o arquivo. Verifique sua conexão, tente um texto menor ou selecione WAV.');
+    if (error.name === 'AbortError') status('Geração cancelada. Você pode tentar novamente.');
+    else {
+      console.error('Exportação:',error);
+      status(error.message?.includes('tamanho máximo') ? error.message : 'Não foi possível gerar o arquivo. Verifique a conexão e a memória disponível no dispositivo ou tente MP3.');
+    }
   } finally {
-    busy = false; generate.textContent = 'Gerar áudio'; generate.disabled = !editor.value.trim() || editor.value.trim().length > 5000;
+    busy = false; cancelRequested = false; generate.textContent = 'Gerar áudio'; generate.disabled = !editor.value.trim();
   }
 });
 share.addEventListener('click', async () => {
