@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Transforme seus textos em áudio com voz, velocidade e tom personalizados.">
+<title>voz. — Seu texto, em voz alta.</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top"><div class="brand"><span class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>voz<span>.</span></div><div class="header-label">Conversor de texto em áudio</div></header>
+<main>
+<section class="hero"><div class="eyebrow">TEXTO PARA ÁUDIO</div><h1>Seu texto,<br><em>em voz alta.</em></h1><p>Transforme palavras em voz. Ouça textos, mensagens, roteiros e ideias no seu ritmo.</p></section>
+<section class="studio" aria-label="Conversor de texto para áudio">
+<div class="editor panel"><div class="panel-title"><div><h2>Seu texto</h2><p>Digite ou cole o conteúdo que deseja ouvir.</p></div><button class="subtle" id="clear" type="button">Limpar</button></div>
+<label for="text" class="sr">Texto para narração</label><textarea id="text" placeholder="Escreva aqui o que você quer transformar em áudio…" spellcheck="true"></textarea>
+<div class="editor-bottom"><span id="count">0 caracteres · 0 palavras</span><button id="example" class="subtle" type="button">Usar exemplo</button></div>
+</div>
+<div class="settings panel"><h2>Personalize a voz</h2><p>Encontre a narração ideal para você.</p>
+<div class="field"><label for="lang">Idioma</label><select id="lang"><option value="pt-BR">Português (Brasil)</option><option value="pt-PT">Português (Portugal)</option><option value="en-US">Inglês (EUA)</option><option value="es-ES">Espanhol</option><option value="fr-FR">Francês</option><option value="it-IT">Italiano</option><option value="de-DE">Alemão</option></select></div>
+<div class="field"><label for="voice">Voz</label><select id="voice"><option value="">Voz padrão do dispositivo</option></select><small id="voiceNote">As vozes disponíveis dependem do navegador.</small></div>
+<div class="field range"><div><label for="rate">Velocidade</label><output id="rateValue">1,0×</output></div><input type="range" id="rate" min=".5" max="2" step=".1" value="1"><div class="scale"><span>Lenta</span><span>Rápida</span></div></div>
+<div class="field range"><div><label for="pitch">Tom da voz</label><output id="pitchValue">1,0</output></div><input type="range" id="pitch" min=".5" max="1.5" step=".1" value="1"><div class="scale"><span>Grave</span><span>Agudo</span></div></div>
+<button id="reset" class="subtle reset" type="button">Restaurar configurações</button>
+</div>
+<div class="player">
+<div class="player-info"><div class="sound-orb" aria-hidden="true"><span class="wave"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span></div><div><h3 id="status" aria-live="polite">Pronto para ouvir</h3><p id="duration">Insira um texto para começar.</p></div></div>
+<div class="controls"><button id="stop" class="secondary" disabled type="button"><span class="sq"></span> Parar</button><button id="play" class="primary" disabled type="button"><span id="playIcon" class="triangle"></span><span id="playText">Ouvir texto</span></button></div>
+<div class="progress-track" role="progressbar" id="progressBar" aria-label="Progresso da leitura" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div id="progress"></div></div>
+</div>
+</section>
+<section class="export panel" aria-labelledby="exportTitle">
+<div class="export-head"><div class="export-icon" aria-hidden="true">↓</div><div><h2 id="exportTitle">Salvar áudio</h2><p>Gere um arquivo para ouvir, enviar ou usar em vídeos e outros aplicativos.</p></div></div>
+<div class="export-form">
+<div class="field"><label for="exportMode">Tecnologia</label><select id="exportMode"><option value="neural">Neural · mais natural</option><option value="classic">Clássica · mais leve</option></select></div>
+<div class="field"><label for="exportVoice">Voz do arquivo</label><select id="exportVoice"><option value="faber">Faber · Brasil</option><option value="jeff">Jeff · Brasil</option></select></div>
+<div class="field"><label for="format">Formato</label><select id="format"><option value="mp3">MP3 (recomendado)</option><option value="wav">WAV (sem compressão)</option></select></div>
+<button type="button" id="generate" class="primary export-generate" disabled>Gerar áudio</button>
+</div>
+<p class="export-note" id="exportStatus" role="status" aria-live="polite">A voz neural funciona em português brasileiro. O primeiro uso baixa o modelo (aprox. 60 MB), além das bibliotecas. A velocidade é ajustável; o tom do controle acima se aplica à voz clássica. Sem limite fixo de caracteres.</p>
+<div class="export-result" id="exportResult" hidden>
+<div class="file-info"><strong id="fileName"></strong><span id="fileSize"></span></div>
+<audio id="audioFile" controls preload="metadata" aria-label="Reproduzir arquivo de áudio"></audio>
+<div class="file-actions"><a id="download" class="primary" download>Baixar áudio</a><button type="button" id="share" class="file-share" hidden>Compartilhar</button></div>
+</div>
+</section>
+<div class="footer-note"><span class="info-icon">i</span> A leitura acima utiliza as vozes do navegador. Os arquivos são gerados no dispositivo com Piper (neural) ou meSpeak (clássica), sem enviar o texto para serviços de narração e sem cobrança por caractere. O primeiro uso requer internet.</div>
+</main>
+<footer>voz<span>.</span> <span class="footer-copy">Palavras que ganham vida.</span></footer>
+<script src="app.js"></script>
+<script type="module" src="export.js"></script>
+</body></html>
